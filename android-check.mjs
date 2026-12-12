@@ -12,6 +12,9 @@ const releaseResponse = await fetch(origin + '/release.json'); assert.equal(rele
 const release = await releaseResponse.json();
 await writeFile('evidence/release.json', JSON.stringify(release, null, 2));
 assert.ok(adb('shell', 'pm', 'path', 'com.android.chrome').includes('package:'), 'Google Chrome must be installed');
+// Freeze only Play Store background updates in this disposable test emulator.
+// Chrome and Google Play Services remain enabled, including origin verification.
+adb('shell', 'pm', 'disable-user', '--user', '0', 'com.android.vending');
 // Only skip Chrome onboarding and expose inspection. Origin verification remains enabled.
 await writeFile('evidence/chrome-command-line', 'chrome --no-first-run --disable-fre --remote-debugging-socket-name=chrome_devtools_remote\n');
 adb('shell', 'am', 'set-debug-app', '--persistent', 'com.android.chrome');
@@ -39,6 +42,7 @@ async function connectPage(path) {
   throw new Error('No Chrome target for ' + path);
 }
 async function inspect(product, phase) {
+  console.log('Inspecting',product.id,phase);
   adb('logcat', '-c');
   adb('shell', 'am', 'force-stop', 'com.android.chrome');
   adb('shell', 'am', 'force-stop', product.apk.packageId);
@@ -49,6 +53,7 @@ async function inspect(product, phase) {
     for (let attempt = 0; attempt < 180; attempt++) {
       const result = await page.call('Runtime.evaluate', {expression: `JSON.stringify({url:location.href,product:document.documentElement.dataset.loomrealmProduct,map:document.querySelector('ms-scene-view')?._data?.mapId,scene:document.querySelector('ms-viewport-frame')?.diagnostics?.().presentation?.state,controller:navigator.serviceWorker.controller?.scriptURL,npcs:document.querySelectorAll('ms-npc').length,avatar:!!document.querySelector('ms-avatar')})`, returnByValue:true});
       state = JSON.parse(result.result.value);
+      if (attempt === 0 || attempt % 15 === 0) console.log(product.id,phase,JSON.stringify(state));
       if (state.product === 'failed') throw new Error(JSON.stringify(state));
       if (state.product === 'ready' && state.scene === 'ready') break;
       await pause(1000);
@@ -93,4 +98,8 @@ try {
 } finally {
   await writeFile('evidence/result.json', JSON.stringify(evidence, null, 2));
   await writeFile('evidence/logcat-final.txt', adb('logcat', '-d'));
+  adb('shell', 'uiautomator', 'dump', '/sdcard/final.xml');
+  await writeFile('evidence/window-final.xml', adb('shell','cat','/sdcard/final.xml'));
+  await writeFile('evidence/screen-final.png',execFileSync('adb',['exec-out','screencap','-p'],{timeout:30000}));
+  await writeFile('evidence/chrome-targets.json',JSON.stringify(await fetch('http://127.0.0.1:9222/json').then(r=>r.json()).catch(e=>({error:String(e)})),null,2));
 }
