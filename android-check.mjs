@@ -38,8 +38,8 @@ async function connectPage(path) {
       const socket = new WebSocket(target.webSocketDebuggerUrl), pending = new Map(); let id = 0;
       await new Promise((resolve, reject) => {socket.addEventListener('open', resolve, {once:true}); socket.addEventListener('error', reject, {once:true});});
       socket.addEventListener('message', event => {const msg = JSON.parse(event.data); if (msg.id && pending.has(msg.id)) {pending.get(msg.id)(msg); pending.delete(msg.id);}});
-      return {close: () => socket.close(), call: (method, params = {}) => new Promise((resolve, reject) => {
-        const next = ++id, timer = setTimeout(() => {pending.delete(next); reject(new Error('CDP timeout: ' + method));}, 15000);
+      return {close: () => socket.close(), call: (method, params = {}, timeoutMs = 30000) => new Promise((resolve, reject) => {
+        const next = ++id, timer = setTimeout(() => {pending.delete(next); reject(new Error('CDP timeout: ' + method));}, timeoutMs);
         pending.set(next, msg => {clearTimeout(timer); msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result);});
         socket.send(JSON.stringify({id: next, method, params}));
       })};
@@ -105,8 +105,8 @@ async function inspect(product, phase) {
     assert.ok(['Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'NotoSansCJKsc-Regular'].includes(state.fontFace), 'unexpected font face: ' + state.fontFace);
     if (product.id === 'boss-battle') {assert.equal(state.mobs, 0); assert.equal(state.skills, 0);}
     assert.equal(state.controller, origin + product.basePath + 'service-worker.js');
-    await page.call('Runtime.evaluate', {expression: 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true});
-    const shot = await page.call('Page.captureScreenshot', {format:'png'});
+    await page.call('Runtime.evaluate', {expression: 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true}, 30000);
+    const shot = await page.call('Page.captureScreenshot', {format:'png'}, 60000);
     await writeFile(`evidence/${product.id}-${phase}.png`, Buffer.from(shot.data, 'base64'));
   } finally {page.close();}
   const ui = await dismissImmersiveCling(dumpUi());
