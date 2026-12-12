@@ -21,15 +21,21 @@ const browser = await chromium.launch();
 const context = await browser.newContext({viewport:{width:1100,height:720}});
 const errors = [], snapshots = [], pages = new Map();
 const ready = page => page.waitForFunction(() => document.documentElement.dataset.loomrealmProduct === 'ready'
+  && document.querySelector('ms-viewport-frame')?.diagnostics?.().presentation?.state === 'ready'
   && document.querySelector('ms-avatar')?.getAttribute('data-render-state') === 'ready'
   && document.querySelectorAll('ms-npc[data-render-state="ready"]').length === 11, null, {timeout:180000});
-const snapshot = async (page, label) => page.evaluate(label => ({label,url:location.href,
-  controller:navigator.serviceWorker.controller?.scriptURL, installationId:window.__loomrealmPwa?.installationId,
-  map:document.querySelector('ms-scene-view')?._data?.mapId,
-  npcs:document.querySelectorAll('ms-npc[data-render-state="ready"]').length,
-  mobs:document.querySelectorAll('ms-mob').length,skills:document.querySelectorAll('ms-skill-visual,ms-morph').length,
-  x:Number(document.querySelector('ms-avatar')?.parentElement.getAttribute('world-x')),
-  sentinel:localStorage.getItem('pages-live-sentinel')}),label);
+const snapshot = async (page, label) => page.evaluate(label => {
+  const frame = document.querySelector('ms-viewport-frame');
+  return {label,url:location.href,
+    controller:navigator.serviceWorker.controller?.scriptURL, installationId:window.__loomrealmPwa?.installationId,
+    map:document.querySelector('ms-scene-view')?._data?.mapId,
+    scene:frame?.diagnostics?.().presentation?.state ?? null,
+    fontFace:globalThis[Symbol.for('adventure-island.npc-fonts.v1')]?.frames?.get(frame)?.diagnostics?.().face ?? null,
+    npcs:document.querySelectorAll('ms-npc[data-render-state="ready"]').length,
+    mobs:document.querySelectorAll('ms-mob').length,skills:document.querySelectorAll('ms-skill-visual,ms-morph').length,
+    x:Number(document.querySelector('ms-avatar')?.parentElement.getAttribute('world-x')),
+    sentinel:localStorage.getItem('pages-live-sentinel')};
+},label);
 try {
   await Promise.all(release.products.map(async product => {
     const page = await context.newPage(); pages.set(product.id,page);
@@ -57,8 +63,10 @@ try {
     await page.waitForFunction(() => document.querySelector('ms-avatar')?.getAttribute('action') === 'jump');
     await page.evaluate(() => localStorage.setItem('pages-live-sentinel','retained'));
     await page.reload({waitUntil:'domcontentloaded'}); await ready(page);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const warm = await snapshot(page,product.id + ' warm'); snapshots.push(warm);
     assert.equal(warm.installationId,initial.installationId); assert.equal(warm.sentinel,'retained');
+    assert.equal(warm.scene,'ready'); assert.ok(warm.fontFace);
     await page.screenshot({path:new URL(product.id + '.png',output).pathname.replace(/^\/([A-Za-z]:)/,'$1')});
   }
   const registrations = await pages.get('world-travel').evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map(r => r.scope));
