@@ -16,6 +16,9 @@ concurrency:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     outputs:
       source_sha: ${{ steps.site.outputs.source_sha }}
       changed: ${{ steps.site.outputs.changed }}

@@ -1,10 +1,10 @@
 /** Real Android/Chrome acceptance against the published HTTPS origin; no DAL bypass. */
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const origin = 'https://lithdoo-labs.github.io';
-const adb = (...args) => execFileSync('adb', args, {encoding: 'utf8', timeout: 120000}).trim();
+const adb = (...args) => execFileSync('adb', args, {encoding: 'utf8', timeout: 120000, maxBuffer: 32 * 1024 * 1024}).trim();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 await mkdir('evidence', {recursive: true});
