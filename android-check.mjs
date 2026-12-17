@@ -38,8 +38,8 @@ async function connectPage(path) {
       const socket = new WebSocket(target.webSocketDebuggerUrl), pending = new Map(); let id = 0;
       await new Promise((resolve, reject) => {socket.addEventListener('open', resolve, {once:true}); socket.addEventListener('error', reject, {once:true});});
       socket.addEventListener('message', event => {const msg = JSON.parse(event.data); if (msg.id && pending.has(msg.id)) {pending.get(msg.id)(msg); pending.delete(msg.id);}});
-      return {close: () => socket.close(), call: (method, params = {}, timeoutMs = 30000) => new Promise((resolve, reject) => {
-        const next = ++id, timer = setTimeout(() => {pending.delete(next); reject(new Error('CDP timeout: ' + method));}, timeoutMs);
+      return {close: () => socket.close(), call: (method, params = {}) => new Promise((resolve, reject) => {
+        const next = ++id, timer = setTimeout(() => {pending.delete(next); reject(new Error('CDP timeout: ' + method));}, 15000);
         pending.set(next, msg => {clearTimeout(timer); msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result);});
         socket.send(JSON.stringify({id: next, method, params}));
       })};
@@ -80,6 +80,8 @@ async function inspect(product, phase) {
         return JSON.stringify({
           url: location.href,
           product: document.documentElement.dataset.loomrealmProduct,
+          offline: document.documentElement.dataset.loomrealmOffline,
+          installationId: window.__loomrealmPwa?.installationId,
           map: document.querySelector('ms-scene-view')?._data?.mapId,
           scene: diag?.presentation?.state,
           preparationError: diag?.preparation?.error ?? null,
@@ -96,17 +98,18 @@ async function inspect(product, phase) {
       state = JSON.parse(result.result.value);
       if (attempt === 0 || attempt % 15 === 0) console.log(product.id,phase,JSON.stringify(state));
       if (state.product === 'failed' || state.scene === 'error') throw new Error(JSON.stringify(state));
-      if (state.product === 'ready' && state.scene === 'ready' && state.readyNpcs === 11 && state.avatarReady) break;
+      if (state.product === 'ready' && state.offline === 'confirmed' && state.scene === 'ready' && state.readyNpcs === 11 && state.avatarReady) break;
       await pause(1000);
     }
     assert.equal(state.product, 'ready'); assert.equal(state.scene, 'ready');
+    assert.equal(state.offline, 'confirmed'); assert.ok(state.installationId);
     assert.equal(state.map, '910000000'); assert.equal(state.npcs, 11); assert.equal(state.readyNpcs, 11);
     assert.equal(state.avatar, true); assert.equal(state.avatarReady, true);
     assert.ok(['Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'NotoSansCJKsc-Regular'].includes(state.fontFace), 'unexpected font face: ' + state.fontFace);
     if (product.id === 'boss-battle') {assert.equal(state.mobs, 0); assert.equal(state.skills, 0);}
     assert.equal(state.controller, origin + product.basePath + 'service-worker.js');
-    await page.call('Runtime.evaluate', {expression: 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true}, 30000);
-    const shot = await page.call('Page.captureScreenshot', {format:'png'}, 60000);
+    await page.call('Runtime.evaluate', {expression: 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))', awaitPromise: true});
+    const shot = await page.call('Page.captureScreenshot', {format:'png'});
     await writeFile(`evidence/${product.id}-${phase}.png`, Buffer.from(shot.data, 'base64'));
   } finally {page.close();}
   const ui = await dismissImmersiveCling(dumpUi());
@@ -137,6 +140,7 @@ try {
     assert.equal(Number(after.match(/versionCode=(\d+)/)?.[1]), product.apk.versionCode);
     assert.equal(after.match(/firstInstallTime=([^\n]+)/)?.[1], before.match(/firstInstallTime=([^\n]+)/)?.[1]);
     const upgraded = await inspect(product, 'after-upgrade');
+    assert.equal(upgraded.installationId, initial.installationId);
     evidence.products.push({id: product.id, oldVersion, versionCode:product.apk.versionCode, initial, upgraded});
   }
   for (const product of release.products) assert.ok(adb('shell', 'pm', 'path', product.apk.packageId));
